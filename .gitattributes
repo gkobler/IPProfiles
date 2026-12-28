@@ -1,0 +1,12 @@
+# Delphi sources with Windows line endings
+*.pas   text eol=crlf
+*.dpr   text eol=crlf
+*.dproj text eol=crlf
+*.dfm   text eol=crlf
+*.inc   text eol=crlf
+*.md    text eol=crlf
+
+# binary
+*.ico binary
+*.res binary
+*.png binary

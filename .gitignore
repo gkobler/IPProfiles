@@ -1,0 +1,31 @@
+# Delphi build output
+Win32/
+Win64/
+__history/
+__recovery/
+*.dcu
+*.exe
+*.dll
+*.bpl
+*.dcp
+*.map
+*.drc
+*.rsm
+*.tds
+*.stat
+*.local
+*.identcache
+*.projdata
+*.tvsconfig
+*.dsk
+*.~*
+*.bak
+*.dproj.local
+*.otares
+
+# keep project resource (icon, version info)
+!IPProfiles.res
+
+# Windows
+Thumbs.db
+desktop.ini
