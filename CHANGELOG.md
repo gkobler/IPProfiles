@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.0 – 2026-12-28
+- Export and import of all profiles and groups (add/update or replace)
+
 ## 1.4.1 – 2026-12-23
 - Remove persistent IPv4 addresses before applying
 - Free the address from inactive interfaces that still hold it; report it if an active adapter uses it
