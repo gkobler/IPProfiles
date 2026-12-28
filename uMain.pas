@@ -46,7 +46,7 @@ type
 
     // Toolbar
     PnlTop: TPanel;
-    BtnNew, BtnNewGroup, BtnCopy, BtnDelete, BtnSave, BtnActivate: TButton;
+    BtnNew, BtnNewGroup, BtnCopy, BtnDelete, BtnSave, BtnExport, BtnImport, BtnActivate: TButton;
 
     // links: Gruppen + Profile
     PnlLeft: TPanel;
@@ -117,6 +117,8 @@ type
     procedure BtnCopyClick(Sender: TObject);
     procedure BtnDeleteClick(Sender: TObject);
     procedure BtnSaveClick(Sender: TObject);
+    procedure BtnExportClick(Sender: TObject);
+    procedure BtnImportClick(Sender: TObject);
     procedure BtnActivateClick(Sender: TObject);
     procedure BtnRefreshClick(Sender: TObject);
     procedure BtnTakeOverClick(Sender: TObject);
@@ -440,7 +442,9 @@ begin
   BtnCopy := MakeButton(PnlTop, 'Duplizieren', 216, 90, BtnCopyClick);
   BtnDelete := MakeButton(PnlTop, 'Löschen', 310, 80, BtnDeleteClick);
   BtnSave := MakeButton(PnlTop, 'Speichern', 394, 90, BtnSaveClick);
-  BtnActivate := MakeButton(PnlTop, '▶  Profil aktivieren', 510, 180, BtnActivateClick);
+  BtnExport := MakeButton(PnlTop, 'Exportieren…', 500, 95, BtnExportClick);
+  BtnImport := MakeButton(PnlTop, 'Importieren…', 599, 95, BtnImportClick);
+  BtnActivate := MakeButton(PnlTop, '▶  Profil aktivieren', 720, 180, BtnActivateClick);
   BtnActivate.Font.Style := [fsBold];
 
   { ---- Statusbar + Log unten ---- }
@@ -487,6 +491,9 @@ begin
   AddMenuItem('Löschen', VK_DELETE, BtnDeleteClick);
   AddMenuItem('-', 0, nil);
   AddMenuItem('Profil aktivieren', 0, BtnActivateClick);
+  AddMenuItem('-', 0, nil);
+  AddMenuItem('Exportieren…', 0, BtnExportClick);
+  AddMenuItem('Importieren…', 0, BtnImportClick);
 
   TvProfiles := TTreeView.Create(Self);
   TvProfiles.Parent := PnlLeft;
@@ -1443,6 +1450,162 @@ begin
     SelectProfile(nil);
   end;
   SaveProfiles;
+end;
+
+procedure TMainForm.BtnExportClick(Sender: TObject);
+var
+  Dlg: TSaveDialog;
+begin
+  if FCurrent <> nil then
+    EditorToProfile(FCurrent);
+  Dlg := TSaveDialog.Create(nil);
+  try
+    Dlg.Title := 'Profile exportieren';
+    Dlg.Filter := 'IP-Profile (*.json)|*.json|Alle Dateien (*.*)|*.*';
+    Dlg.DefaultExt := 'json';
+    Dlg.FileName := 'IPProfiles-Export.json';
+    Dlg.Options := Dlg.Options + [ofOverwritePrompt, ofPathMustExist];
+    if not Dlg.Execute(Handle) then
+      Exit;
+    try
+      FProfiles.SaveToFile(Dlg.FileName);
+      Log(Format('%d Profil(e) in %d Gruppe(n) exportiert: %s',
+        [FProfiles.Count, FProfiles.Groups.Count, Dlg.FileName]));
+    except
+      on E: Exception do
+        MessageDlg('Export fehlgeschlagen: ' + E.Message, mtError, [mbOK], 0);
+    end;
+  finally
+    Dlg.Free;
+  end;
+end;
+
+procedure TMainForm.BtnImportClick(Sender: TObject);
+const
+  mrAdd = 100;
+  mrReplace = 101;
+var
+  Dlg: TOpenDialog;
+  TD: TTaskDialog;
+  Imp: TProfileList;
+  Mode, I, J, Added, Updated: Integer;
+  P, Existing: TNetProfile;
+  Btn: TTaskDialogBaseButtonItem;
+begin
+  Imp := nil;
+  Dlg := TOpenDialog.Create(nil);
+  try
+    Dlg.Title := 'Profile importieren';
+    Dlg.Filter := 'IP-Profile (*.json)|*.json|Alle Dateien (*.*)|*.*';
+    Dlg.Options := Dlg.Options + [ofFileMustExist];
+    if not Dlg.Execute(Handle) then
+      Exit;
+    Imp := TProfileList.Create;
+    try
+      Imp.LoadFromFile(Dlg.FileName);
+    except
+      on E: Exception do
+      begin
+        MessageDlg('Die Datei kann nicht gelesen werden:' + sLineBreak + E.Message,
+          mtError, [mbOK], 0);
+        Exit;
+      end;
+    end;
+    if Imp.Count = 0 then
+    begin
+      MessageDlg('Die Datei enthält keine Profile.', mtWarning, [mbOK], 0);
+      Exit;
+    end;
+
+    // hinzufügen oder ersetzen?
+    TD := TTaskDialog.Create(nil);
+    try
+      TD.Caption := 'Profile importieren';
+      TD.Title := Format('%d Profil(e) in %d Gruppe(n) gefunden', [Imp.Count, Imp.Groups.Count]);
+      TD.Text := 'Wie sollen die Profile übernommen werden?';
+      TD.MainIcon := tdiInformation;
+      TD.Flags := [tfUseCommandLinks, tfAllowDialogCancellation];
+      TD.CommonButtons := [tcbCancel];
+      Btn := TD.Buttons.Add;
+      Btn.Caption := 'Hinzufügen';
+      TTaskDialogButtonItem(Btn).CommandLinkHint :=
+        'Neue Profile werden ergänzt, gleichnamige Profile in derselben Gruppe aktualisiert.';
+      Btn.ModalResult := mrAdd;
+      Btn := TD.Buttons.Add;
+      Btn.Caption := 'Ersetzen';
+      TTaskDialogButtonItem(Btn).CommandLinkHint :=
+        'Alle bisherigen Profile und Gruppen werden durch den Import ersetzt.';
+      Btn.ModalResult := mrReplace;
+      if not TD.Execute(Handle) then
+        Exit;
+      Mode := TD.ModalResult;
+    finally
+      TD.Free;
+    end;
+    if (Mode <> mrAdd) and (Mode <> mrReplace) then
+      Exit;
+
+    if FCurrent <> nil then
+      EditorToProfile(FCurrent);
+    FCurrent := nil;
+    Added := 0;
+    Updated := 0;
+
+    if Mode = mrReplace then
+    begin
+      FProfiles.Clear;
+      FProfiles.Groups.Assign(Imp.Groups);
+    end
+    else
+      for I := 0 to Imp.Groups.Count - 1 do
+        if FProfiles.Groups.IndexOf(Imp.Groups[I]) < 0 then
+          FProfiles.Groups.Add(Imp.Groups[I]);
+
+    for I := 0 to Imp.Count - 1 do
+    begin
+      Existing := nil;
+      if Mode = mrAdd then
+        for J := 0 to FProfiles.Count - 1 do
+          if SameText(FProfiles[J].Group, Imp[I].Group) and
+             SameText(FProfiles[J].Name, Imp[I].Name) then
+          begin
+            Existing := FProfiles[J];
+            Break;
+          end;
+      if Existing <> nil then
+      begin
+        Existing.Assign(Imp[I]);
+        Inc(Updated);
+      end
+      else
+      begin
+        P := TNetProfile.Create;
+        P.Assign(Imp[I]);
+        FProfiles.Add(P);
+        Inc(Added);
+      end;
+    end;
+    FProfiles.EnsureGroups;
+    SaveProfiles;
+
+    if FProfiles.Count > 0 then
+      FillTree(FProfiles[0], '')
+    else
+      FillTree(nil, '');
+    if TvProfiles.Selected <> nil then
+      TvChange(TvProfiles, TvProfiles.Selected)
+    else
+      SelectProfile(nil);
+
+    if Mode = mrReplace then
+      Log(Format('Import (ersetzt): %d Profil(e) aus %s', [Added, Dlg.FileName]))
+    else
+      Log(Format('Import (hinzugefügt): %d neu, %d aktualisiert aus %s',
+        [Added, Updated, Dlg.FileName]));
+  finally
+    Imp.Free;
+    Dlg.Free;
+  end;
 end;
 
 procedure TMainForm.BtnSaveClick(Sender: TObject);
